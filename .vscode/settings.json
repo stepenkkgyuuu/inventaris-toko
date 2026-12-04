@@ -1,0 +1,4 @@
+{
+  "workbench.cloudChanges.autoResume": "onReload",
+  "css.lint.unknownAtRules": "ignore"
+}
