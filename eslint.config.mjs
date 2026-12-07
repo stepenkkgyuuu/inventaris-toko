@@ -19,13 +19,7 @@ const eslintConfig = defineConfig([
       "jsdoc/check-param-names": "warn",
     },
   },
-  globalIgnores([
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    "coverage/**",
-  ]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", ".venv/**"]),
 ]);
 
 export default eslintConfig;

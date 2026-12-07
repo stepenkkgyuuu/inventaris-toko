@@ -11,13 +11,15 @@
     "format": "prettier --write .",
     "test": "vitest",
     "test:run": "vitest run",
-    "data:reset": "node -e \"require('fs').copyFileSync('data/barang-awal.json','data/barang.json')\""
+    "db:reset": "node scripts/db-reset.mjs",
+    "db:reset:test": "node scripts/db-reset.mjs --test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
     "@hookform/resolvers": "^7.0.9",
     "jose": "^6.2.19",
     "lucide-react": "^1.78.0",
+    "mysql2": "^3.26.1",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",

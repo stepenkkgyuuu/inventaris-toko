@@ -4,8 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import LabelStok from "@/components/LabelStok";
 import TombolKembali from "@/components/TombolKembali";
-import { ambilBarangTercache } from "@/lib/data-barang-server";
-import { barangSekategori, cariBarang } from "@/lib/barang";
+import { ambilBarangTercache, ambilBarangTercacheById } from "@/lib/data-barang-server";
+import { barangSekategori } from "@/lib/barang";
 import { formatRupiah } from "@/lib/format";
 
 const GAMBAR_KATEGORI = {
@@ -22,7 +22,7 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
-  const barang = cariBarang(await ambilBarangTercache(), id);
+  const barang = await ambilBarangTercacheById(id);
   if (!barang) return { title: "Barang tidak ditemukan" };
   return {
     title: barang.nama,
@@ -32,10 +32,10 @@ export async function generateMetadata({ params }) {
 
 async function KontenDetailBarang({ params }) {
   const { id } = await params;
-  const daftarBarang = await ambilBarangTercache();
-  const barang = cariBarang(daftarBarang, id);
+  const barang = await ambilBarangTercacheById(id); // SELECT … WHERE b.id = ?
   if (!barang) notFound();
 
+  const daftarBarang = await ambilBarangTercache();
   const serupa = barangSekategori(daftarBarang, barang);
   const baris = [
     ["Kode", barang.kode],
@@ -95,9 +95,7 @@ export default function DetailBarang({ params }) {
   return (
     <article className="space-y-6">
       <TombolKembali />
-      <Suspense
-        fallback={<p className="text-slate-500">Memuat detail barang...</p>}
-      >
+      <Suspense fallback={<p className="text-slate-500">Memuat detail barang...</p>}>
         <KontenDetailBarang params={params} />
       </Suspense>
     </article>
