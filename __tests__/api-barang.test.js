@@ -1,14 +1,11 @@
 // @vitest-environment node
 // Route Handler diuji langsung: panggil GET/POST/... dengan objek Request, periksa Response.
-// Sejak Pertemuan 14 data ada di MySQL: setiap test dimulai dari database test yang baru dibuat ulang
-// (inventaris_toko_test di .env.test.local), sehingga urutan test tidak saling memengaruhi.
 import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { resetDatabase } from "@/scripts/db-reset.mjs";
 import { pool } from "@/lib/db";
 
-// revalidateTag hanya berjalan di dalam Next.js; di test diganti fungsi palsu
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn(), cacheTag: vi.fn(), cacheLife: vi.fn() }));
-// Sesi admin diganti nilai yang bisa diatur per test (bawaan: sudah masuk)
+
 const sesi = vi.hoisted(() => ({ isi: { nama: "admin" } }));
 vi.mock("@/lib/sesi", () => ({ ambilSesi: async () => sesi.isi }));
 
@@ -23,7 +20,7 @@ beforeEach(async () => {
   sesi.isi = { nama: "admin" };
 });
 
-afterAll(() => pool.end()); // tutup koneksi pool setelah semua test di berkas ini
+afterAll(() => pool.end());
 
 const minta = (url, method = "GET", body) =>
   new Request(`http://localhost${url}`, {
@@ -31,11 +28,13 @@ const minta = (url, method = "GET", body) =>
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   });
+
 const konteks = (id) => ({ params: Promise.resolve({ id: String(id) }) });
+
 const BARU = {
   kode: "ATK-004",
   nama: "Penggaris 30 cm",
-  kategori: "Alat Tulis",
+  kategori_id: 1,
   harga: "7000",
   stok: "10",
   satuan: "pcs",
@@ -60,7 +59,6 @@ describe("POST /api/barang", () => {
     expect(res.status).toBe(201);
     expect(res.headers.get("Location")).toBe("/api/barang/13");
     expect(await res.json()).toMatchObject({ id: 13, harga: 7000, stok: 10 });
-
     const [[{ jumlah }]] = await pool.query("SELECT COUNT(*) AS jumlah FROM barang");
     expect(jumlah).toBe(13);
     expect(revalidateTag).toHaveBeenCalledWith("barang", { expire: 0 });
@@ -117,11 +115,11 @@ describe("/api/barang/[id]", () => {
     ).toBe(404);
   });
 
-  it("DELETE barang yang pernah terjual ditolak foreign key (ditangani di P15)", async () => {
-    await expect(DELETE(minta("/api/barang/12", "DELETE"), konteks(12))).rejects.toMatchObject({
-      code: "ER_ROW_IS_REFERENCED_2",
-      errno: 1451,
-    });
+  it("DELETE barang yang pernah terjual → 409 (ditolak foreign key), data tetap ada", async () => {
+    const res = await DELETE(minta("/api/barang/12", "DELETE"), konteks(12));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ pesan: "Data masih dipakai data lain (sudah pernah terjual)." });
+    expect((await GET(minta("/api/barang/12"), konteks(12))).status).toBe(200);
   });
 });
 
@@ -133,7 +131,7 @@ describe("POST /api/transaksi", () => {
       item: [
         { id: 12, jumlah: 14, harga: 1 },
         { id: 7, jumlah: 2 },
-      ], // harga palsu diabaikan
+      ],
       pelanggan: "Budi",
       metode: "tunai",
       bayar: 200000,

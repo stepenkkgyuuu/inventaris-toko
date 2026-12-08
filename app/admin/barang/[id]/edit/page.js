@@ -1,29 +1,29 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import FormBarangAdmin from "@/components/admin/FormBarangAdmin";
-import { ambilBarangTercacheById } from "@/lib/data-barang-server";
+import { ambilBarang } from "@/lib/repo-barang";
+import { ambilKategoriTercache } from "@/lib/data-barang-server";
 
 export const metadata = { title: "Edit barang" };
 
-async function KontenEdit({ params }) {
-  const { id } = await params;
-  const barang = await ambilBarangTercacheById(id);
-  if (!barang) notFound();
-
+export default function EditBarang({ params }) {
   return (
-    <>
-      <h1 className="text-2xl font-bold">Edit {barang.nama}</h1>
-      <FormBarangAdmin barang={barang} />
-    </>
+    <Suspense fallback={<p className="text-slate-500">Memuat data barang...</p>}>
+      <IsiEditBarang params={params} />
+    </Suspense>
   );
 }
 
-export default function EditBarang({ params }) {
+// Form edit membaca data TERBARU (tanpa cache) agar admin tidak menimpa perubahan dengan data lama
+async function IsiEditBarang({ params }) {
+  const { id } = await params;
+  const [barang, daftarKategori] = await Promise.all([ambilBarang(id), ambilKategoriTercache()]);
+  if (!barang) notFound();
+
   return (
     <div className="space-y-4">
-      <Suspense fallback={<p className="text-slate-500">Memuat form…</p>}>
-        <KontenEdit params={params} />
-      </Suspense>
+      <h1 className="text-2xl font-bold">Edit {barang.nama}</h1>
+      <FormBarangAdmin barang={barang} daftarKategori={daftarKategori} />
     </div>
   );
 }
