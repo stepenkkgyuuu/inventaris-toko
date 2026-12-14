@@ -1,5 +1,4 @@
 "use client";
-
 import { useState } from "react";
 import { panggilApi } from "@/lib/klien-api";
 import { useKeranjang } from "@/context/KeranjangContext";
@@ -10,7 +9,7 @@ import RingkasanBelanja from "./RingkasanBelanja";
 import FormPembayaran from "./FormPembayaran";
 import Struk from "./Struk";
 
-export default function Kasir({ barangAwal }) {
+export default function Kasir({ barangAwal, daftarPelanggan = [] }) {
   const [daftar, setDaftar] = useState(barangAwal);
   const [struk, setStruk] = useState(null);
   const [galat, setGalat] = useState("");
@@ -27,7 +26,7 @@ export default function Kasir({ barangAwal }) {
       return false;
     }
     setDaftar((lama) => kurangiStok(lama, item));
-    setStruk({ ...data, waktu: new Date(data.waktu).toLocaleString("id-ID") });
+    setStruk(data);
     kosongkan();
     return true;
   }
@@ -42,20 +41,14 @@ export default function Kasir({ barangAwal }) {
         </h2>
         <PilihBarang daftar={daftar} />
       </section>
-      <section
-        className="space-y-4 lg:col-span-2"
-        aria-labelledby="judul-keranjang"
-      >
+      <section className="space-y-4 lg:col-span-2" aria-labelledby="judul-keranjang">
         <h2 id="judul-keranjang" className="text-lg font-bold">
           Keranjang ({ringkasan.jumlahUnit})
         </h2>
         <Keranjang />
         <RingkasanBelanja />
         {galat && (
-          <p
-            role="alert"
-            className="rounded-lg bg-red-50 px-4 py-2 text-red-800"
-          >
+          <p role="alert" className="rounded-lg bg-red-50 px-4 py-2 text-red-800">
             {galat}
           </p>
         )}
@@ -63,6 +56,7 @@ export default function Kasir({ barangAwal }) {
           total={ringkasan.total}
           nonaktif={item.length === 0}
           onBayar={bayar}
+          daftarPelanggan={daftarPelanggan}
         />
       </section>
     </div>

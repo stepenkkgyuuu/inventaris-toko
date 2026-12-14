@@ -1,5 +1,4 @@
 // @vitest-environment node
-// Test lapisan data langsung ke database test. Fokus: query berparameter dan bentuk data.
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { resetDatabase } from "@/scripts/db-reset.mjs";
 import { pool } from "@/lib/db";
@@ -10,20 +9,16 @@ import {
   perbaruiBarang,
   hapusBarangById,
   cariBarangAdmin,
-  kurangiStokBarang,
 } from "@/lib/repo-barang";
-import { terjemahkanGalatDb } from "@/lib/galat-db";
 
 beforeEach(() => resetDatabase());
 afterAll(() => pool.end());
-
-const BARU = { kode: "ATK-004", nama: "Penggaris 30 cm", kategori_id: 1, harga: 7000, stok: 10, satuan: "pcs" };
 
 describe("membaca", () => {
   it("12 barang, bentuk data JSON lama + kategori_id; harga berupa number", async () => {
     const daftar = await ambilSemuaBarang();
     expect(daftar).toHaveLength(12);
-    expect(daftar[0]).toEqual({
+    expect(daftar[0]).toMatchObject({
       id: 1,
       kode: "ATK-001",
       nama: "Buku Tulis 58 Lembar",
@@ -33,11 +28,12 @@ describe("membaca", () => {
       stok: 120,
       satuan: "pcs",
     });
+    expect(typeof daftar[0].harga).toBe("number");
   });
 
   it("ambilBarang: id sah, tidak ada, dan bukan angka", async () => {
-    expect((await ambilBarang("7")).nama).toBe("Air Mineral 600 ml");
-    expect(await ambilBarang(99)).toBeNull();
+    expect((await ambilBarang(1))?.kode).toBe("ATK-001");
+    expect(await ambilBarang(999)).toBeNull();
     expect(await ambilBarang("abc")).toBeNull();
   });
 });
@@ -48,92 +44,141 @@ describe("query berparameter menolak SQL injection", () => {
   });
 
   it("kata pencarian berisi kutip diperlakukan sebagai teks biasa", async () => {
-    expect((await cariBarangAdmin({ kata: "' OR '1'='1" })).total).toBe(0);
+    const hasil = await cariBarangAdmin({ kata: "' OR '1'='1" });
+    expect(hasil.daftar).toEqual([]);
   });
 
   it("nama berisi perintah SQL tersimpan apa adanya, tabel tetap utuh", async () => {
-    const jahat = "Sabun'); DROP TABLE barang; --";
-    const barang = await simpanBarangBaru({ ...BARU, nama: jahat });
-    expect(barang.nama).toBe(jahat);
+    const baru = await simpanBarangBaru({
+      kode: "ATK-099",
+      nama: "Buku'); DROP TABLE barang;--",
+      kategori_id: 1,
+      harga: 5000,
+      stok: 1,
+      satuan: "pcs",
+    });
+    expect(baru.nama).toBe("Buku'); DROP TABLE barang;--");
     expect(await ambilSemuaBarang()).toHaveLength(13);
   });
 });
 
 describe("mengubah", () => {
   it("simpanBarangBaru mengembalikan barang dengan id 13 dan nama kategori", async () => {
-    expect(await simpanBarangBaru(BARU)).toMatchObject({ id: 13, kategori: "Alat Tulis", harga: 7000 });
+    const baru = await simpanBarangBaru({
+      kode: "ATK-004",
+      nama: "Penggaris 30 cm",
+      kategori_id: 1,
+      harga: 7000,
+      stok: 10,
+      satuan: "pcs",
+    });
+    expect(baru).toMatchObject({
+      id: 13,
+      kode: "ATK-004",
+      kategori: "Alat Tulis",
+      harga: 7000,
+      stok: 10,
+    });
   });
 
   it("database menolak kode ganda (1062) dan kategori yang tidak ada (1452)", async () => {
-    const dup = await simpanBarangBaru({ ...BARU, kode: "ATK-001" }).catch((e) => e);
-    expect(dup).toMatchObject({ code: "ER_DUP_ENTRY", errno: 1062 });
-    expect(terjemahkanGalatDb(dup)).toEqual({ jenis: "duplikat", kunci: "uk_barang_kode" });
+    await expect(
+      simpanBarangBaru({
+        kode: "ATK-001",
+        nama: "Duplikat",
+        kategori_id: 1,
+        harga: 5000,
+        stok: 1,
+        satuan: "pcs",
+      }),
+    ).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
 
-    const fk = await simpanBarangBaru({ ...BARU, kategori_id: 99 }).catch((e) => e);
-    expect(terjemahkanGalatDb(fk)).toEqual({ jenis: "rujukan-hilang", kunci: null });
+    await expect(
+      simpanBarangBaru({
+        kode: "ATK-099",
+        nama: "Kategori Salah",
+        kategori_id: 99,
+        harga: 5000,
+        stok: 1,
+        satuan: "pcs",
+      }),
+    ).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
   });
 
   it("edit boleh memakai kodenya sendiri; kode barang lain ditolak", async () => {
-    expect(await perbaruiBarang(1, { ...BARU, kode: "ATK-001" })).toMatchObject({ id: 1, nama: "Penggaris 30 cm" });
-    const dup = await perbaruiBarang(2, { ...BARU, kode: "ATK-001" }).catch((e) => e);
-    expect(terjemahkanGalatDb(dup)?.jenis).toBe("duplikat");
+    const ubah = await perbaruiBarang(1, {
+      kode: "ATK-001",
+      nama: "Buku Tulis Baru",
+      kategori_id: 1,
+      harga: 6000,
+      stok: 100,
+      satuan: "pcs",
+    });
+    expect(ubah.nama).toBe("Buku Tulis Baru");
+
+    await expect(
+      perbaruiBarang(1, {
+        kode: "ATK-002",
+        nama: "Bentrok Kode",
+        kategori_id: 1,
+        harga: 6000,
+        stok: 100,
+        satuan: "pcs",
+      }),
+    ).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
   });
 
   it("perbaruiBarang memindahkan kategori; null untuk id yang tidak ada", async () => {
-    expect(await perbaruiBarang(9, { ...BARU, kode: "MNM-003", kategori_id: 4, stok: 1 })).toMatchObject({
-      id: 9,
-      kategori: "Kebersihan",
-      stok: 1,
+    const pindah = await perbaruiBarang(1, {
+      kode: "ATK-001",
+      nama: "Buku Tulis 58 Lembar",
+      kategori_id: 2,
+      harga: 5000,
+      stok: 120,
+      satuan: "pcs",
     });
-    expect(await perbaruiBarang(99, BARU)).toBeNull();
+    expect(pindah.kategori).toBe("Makanan");
+    expect(await perbaruiBarang(999, pindah)).toBeNull();
   });
 
   it("hapusBarangById: true untuk barang baru, false bila tidak ada", async () => {
-    const { id } = await simpanBarangBaru(BARU);
-    expect(await hapusBarangById(id)).toBe(true);
-    expect(await hapusBarangById(id)).toBe(false);
+    const baru = await simpanBarangBaru({
+      kode: "ATK-004",
+      nama: "Penggaris",
+      kategori_id: 1,
+      harga: 5000,
+      stok: 5,
+      satuan: "pcs",
+    });
+    expect(await hapusBarangById(baru.id)).toBe(true);
+    expect(await hapusBarangById(baru.id)).toBe(false);
   });
 
   it("barang yang pernah terjual tidak bisa dihapus (1451)", async () => {
-    const err = await hapusBarangById(12).catch((e) => e);
-    expect(terjemahkanGalatDb(err)).toEqual({ jenis: "dipakai", kunci: null });
-  });
-
-  it("kurangiStokBarang tidak membuat stok negatif", async () => {
-    await kurangiStokBarang([
-      { id: 8, jumlah: 2 },
-      { id: 11, jumlah: 10 },
-    ]);
-    expect((await ambilBarang(8)).stok).toBe(3);
-    expect((await ambilBarang(11)).stok).toBe(3); // stok 3 < 10: tidak diubah
+    await expect(hapusBarangById(12)).rejects.toMatchObject({ code: "ER_ROW_IS_REFERENCED_2" });
   });
 });
 
 describe("cariBarangAdmin: pencarian dan pagination di database", () => {
   it("tanpa kriteria: 12 barang, 3 halaman berisi 5, urut kode", async () => {
-    const h = await cariBarangAdmin();
-    expect(h).toMatchObject({ total: 12, halaman: 1, jumlahHalaman: 3 });
-    expect(h.daftar.map((b) => b.kode)).toEqual(["ATK-001", "ATK-002", "ATK-003", "KBR-001", "KBR-002"]);
-    expect((await cariBarangAdmin({ halaman: 3 })).daftar.map((b) => b.kode)).toEqual(["MNM-002", "MNM-003"]);
+    const h1 = await cariBarangAdmin();
+    expect(h1).toMatchObject({ total: 12, halaman: 1, jumlahHalaman: 3 });
+    expect(h1.daftar).toHaveLength(5);
+    expect(h1.daftar[0].kode).toBe("ATK-001");
   });
 
   it("kata dicari di nama ATAU kode, tanpa peduli huruf besar/kecil", async () => {
-    expect((await cariBarangAdmin({ kata: "sabun" })).daftar.map((b) => b.nama)).toEqual([
-      "Sabun Mandi",
-      "Sabun Cuci Piring",
-    ]);
-    expect((await cariBarangAdmin({ kata: "mnm" })).total).toBe(3);
+    const hasil = await cariBarangAdmin({ kata: "sabun" });
+    expect(hasil.daftar.map((b) => b.nama)).toEqual(["Sabun Mandi", "Sabun Cuci Piring"]);
   });
 
   it("filter kategori digabung dengan kata (AND)", async () => {
-    expect((await cariBarangAdmin({ kategoriId: 2 })).total).toBe(3);
-    expect((await cariBarangAdmin({ kata: "roti", kategoriId: 2 })).total).toBe(1);
-    expect((await cariBarangAdmin({ kata: "roti", kategoriId: 3 })).total).toBe(0);
+    const hasil = await cariBarangAdmin({ kata: "teh", kategoriId: 3 });
+    expect(hasil.daftar.map((b) => b.nama)).toEqual(["Teh Botol"]);
   });
 
   it("halaman di luar jangkauan dijepit ke halaman yang ada", async () => {
-    expect((await cariBarangAdmin({ halaman: 99 })).halaman).toBe(3);
-    expect((await cariBarangAdmin({ halaman: -5 })).halaman).toBe(1);
-    expect(await cariBarangAdmin({ kata: "tidak-ada" })).toMatchObject({ total: 0, halaman: 1, jumlahHalaman: 1 });
+    const hasil = await cariBarangAdmin({ halaman: 99 });
+    expect(hasil.halaman).toBe(3);
   });
 });

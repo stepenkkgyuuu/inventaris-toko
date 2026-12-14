@@ -17,10 +17,10 @@ export default function LayoutAdmin({ children }) {
   );
 }
 
-// Membaca cookie = data waktu-permintaan -> harus di dalam Suspense (Cache Components)
+// Membaca cookie = data waktu-permintaan harus di dalam Suspense (Cache Components)
 async function PenjagaAdmin({ children }) {
   const sesi = await ambilSesi();
-  if (!sesi) redirect("/login"); // lapisan kedua setelah proxy.js
+  if (!sesi) redirect("/login");
 
   return (
     <div className="space-y-6">
@@ -32,6 +32,8 @@ async function PenjagaAdmin({ children }) {
           <Link href="/admin">Dasbor</Link>
           <Link href="/admin/barang">Barang</Link>
           <Link href="/admin/kategori">Kategori</Link>
+          <Link href="/admin/transaksi">Transaksi</Link>
+          <Link href="/admin/laporan">Laporan</Link>
         </nav>
         <form action={keluar}>
           <TombolKirim varian="garis" teksProses="Keluar...">

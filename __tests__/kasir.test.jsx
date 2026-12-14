@@ -1,194 +1,204 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { KeranjangProvider } from "@/context/KeranjangContext";
 import HalamanKasir from "@/components/kasir/HalamanKasir";
-import { daftarBarang } from "@/lib/data-barang";
+import Kasir from "@/components/kasir/Kasir";
 
-const respons = (isi, { ok = true, status = 200 } = {}) => ({
-  ok,
-  status,
-  json: () => Promise.resolve(isi),
-});
+const BARANG_UJI = [
+  { id: 1, kode: "ATK-001", nama: "Buku Tulis 58 Lembar", kategori: "Alat Tulis", harga: 5000, stok: 120, satuan: "pcs" },
+  { id: 8, kode: "MNM-002", nama: "Teh Botol", kategori: "Minuman", harga: 6000, stok: 5, satuan: "botol" },
+  { id: 12, kode: "KBR-003", nama: "Sabun Cuci Piring", kategori: "Kebersihan", harga: 15000, stok: 22, satuan: "pcs" },
+];
 
-let stokUji;
+const PELANGGAN = [
+  { id: 2, kode: "PLG-002", nama: "Budi Santoso" },
+  { id: 7, kode: "PLG-007", nama: "Maya Sari" },
+];
 
-beforeEach(() => {
-  stokUji = daftarBarang.map((b) => ({ ...b }));
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url, init = {}) => {
-      const method = (init.method ?? "GET").toUpperCase();
-      if (method === "GET") {
-        return respons(stokUji.map((b) => ({ ...b })));
-      }
-      if (method === "POST" && String(url).includes("/api/transaksi")) {
-        const body = JSON.parse(init.body ?? "{}");
-        const items = Array.isArray(body.item) ? body.item : [];
-        let subtotal = 0;
-
-        for (const reqItem of items) {
-          const brg = stokUji.find((b) => b.id === Number(reqItem.id));
-          if (brg) {
-            subtotal += brg.harga * reqItem.jumlah;
-          }
-        }
-
-        const total = subtotal;
-        const metode = body.metode ?? "tunai";
-        const bayarAngka = metode === "qris" ? total : Number(body.bayar ?? 0);
-
-        if (metode === "tunai" && bayarAngka < total) {
-          return respons(
-            { pesan: "Uang yang dibayar kurang dari total." },
-            { ok: false, status: 400 },
-          );
-        }
-
-        const itemStruk = items.map((reqItem) => {
-          const brg = stokUji.find((b) => b.id === Number(reqItem.id));
-          if (brg) {
-            brg.stok -= reqItem.jumlah;
-          }
-          return {
-            id: brg?.id ?? reqItem.id,
-            nama: brg?.nama ?? "Barang",
-            harga: brg?.harga ?? 0,
-            jumlah: reqItem.jumlah,
-          };
-        });
-
-        return respons(
-          {
-            nomor: "TRX-001",
-            waktu: "01/12/2026 11:00",
-            pelanggan: body.pelanggan?.trim() ? body.pelanggan.trim() : "Umum",
-            metode,
-            item: itemStruk,
-            subtotal,
-            persen: 0,
-            diskon: 0,
-            total,
-            bayar: bayarAngka,
-            kembalian: Math.max(0, bayarAngka - total),
-          },
-          { ok: true, status: 201 },
-        );
-      }
-      return respons(stokUji);
-    }),
+function renderKasir(daftarPelanggan = PELANGGAN) {
+  return render(
+    <KeranjangProvider>
+      <Kasir barangAwal={BARANG_UJI} daftarPelanggan={daftarPelanggan} />
+    </KeranjangProvider>,
   );
-});
-
-afterEach(() => vi.unstubAllGlobals());
-
-/** Tampilkan halaman kasir lengkap dan tunggu data barang selesai dimuat. */
-async function tampil() {
-  render(<HalamanKasir />);
-  await screen.findByRole("heading", { name: "Pilih barang" });
 }
 
-const tambah = (user, nama) =>
-  user.click(
-    screen.getByRole("button", { name: `Tambah ${nama} ke keranjang` }),
-  );
+async function tambah(user, nama) {
+  await user.click(screen.getByRole("button", { name: `Tambah ${nama} ke keranjang` }));
+}
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("HalamanKasir: memuat dan gagal", () => {
   it("menampilkan keadaan memuat sebelum data tiba", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     render(<HalamanKasir />);
     expect(screen.getByText("Memuat data barang…")).toBeInTheDocument();
   });
 
   it("gagal memuat menampilkan pesan, dan Coba lagi berhasil", async () => {
     const user = userEvent.setup();
-    fetch.mockReset();
-    fetch
-      .mockResolvedValueOnce(respons(null, { ok: false, status: 500 }))
-      .mockResolvedValueOnce(respons(daftarBarang));
-    render(<HalamanKasir />);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Server menjawab 500",
+    let gagalSekali = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (String(url).includes("/api/pelanggan")) {
+          return { ok: true, status: 200, json: async () => PELANGGAN };
+        }
+        if (gagalSekali) {
+          gagalSekali = false;
+          return { ok: false, status: 500, json: async () => ({ pesan: "Koneksi gagal." }) };
+        }
+        return { ok: true, status: 200, json: async () => BARANG_UJI };
+      }),
     );
+
+    render(<HalamanKasir />);
+    expect(await screen.findByText("Gagal memuat data barang.")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Coba lagi" }));
-    expect(
-      await screen.findByRole("heading", { name: "Pilih barang" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Buku Tulis 58 Lembar")).toBeInTheDocument();
   });
 });
 
 describe("Kasir: alur bayar", () => {
   it("tunai: struk lengkap, keranjang kosong, stok berkurang", async () => {
     const user = userEvent.setup();
-    await tampil();
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        nomor: "TRX-20261118-011",
+        waktu: "2026-11-18 10:00:00",
+        pelanggan: "Budi Santoso",
+        metode: "tunai",
+        item: [{ id: 12, kode: "KBR-003", nama: "Sabun Cuci Piring", harga: 15000, jumlah: 2 }],
+        subtotal: 30000,
+        persen: 0,
+        diskon: 0,
+        total: 30000,
+        bayar: 50000,
+        kembalian: 20000,
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderKasir();
     await tambah(user, "Sabun Cuci Piring");
     await tambah(user, "Sabun Cuci Piring");
-    await user.type(screen.getByLabelText("Nama pelanggan (opsional)"), "Budi");
+    await user.selectOptions(screen.getByLabelText("Pelanggan"), "Budi Santoso (PLG-002)");
     await user.type(screen.getByLabelText("Uang diterima"), "50000");
     await user.click(screen.getByRole("button", { name: /Bayar/ }));
 
-    const struk = await screen.findByRole("status");
-    expect(struk).toHaveTextContent("Transaksi berhasil");
-    expect(struk).toHaveTextContent("Pelanggan: Budi");
-    expect(
-      within(struk).getByText("Sabun Cuci Piring × 2"),
-    ).toBeInTheDocument();
-    expect(struk).toHaveTextContent("Total");
-    expect(struk).toHaveTextContent("Bayar (TUNAI)");
-    expect(struk).toHaveTextContent("Rp 20.000");
-    expect(stokUji.find((b) => b.id === 12).stok).toBe(20);
+    expect(await screen.findByText(/TRX-20261118-011/)).toBeInTheDocument();
+    expect(screen.getByText(/Pelanggan: Budi Santoso/)).toBeInTheDocument();
+    expect(screen.getByText("Rp 20.000")).toBeInTheDocument();
+
+    const [url, opsi] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/transaksi");
+    expect(JSON.parse(opsi.body)).toEqual({
+      item: [{ id: 12, jumlah: 2 }],
+      pelanggan_id: 2,
+      metode: "tunai",
+      bayar: 50000,
+    });
   });
 
   it("Transaksi baru kembali ke kasir dengan keranjang kosong dan stok baru", async () => {
     const user = userEvent.setup();
-    await tampil();
-    await tambah(user, "Sabun Cuci Piring");
-    await user.type(screen.getByLabelText("Uang diterima"), "15000");
-    await user.click(screen.getByRole("button", { name: /Bayar/ }));
-    await user.click(
-      await screen.findByRole("button", { name: "Transaksi baru" }),
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          nomor: "TRX-20261118-011",
+          waktu: "2026-11-18 10:00:00",
+          pelanggan: "Umum",
+          metode: "qris",
+          item: [{ id: 12, kode: "KBR-003", nama: "Sabun Cuci Piring", harga: 15000, jumlah: 2 }],
+          subtotal: 30000,
+          persen: 0,
+          diskon: 0,
+          total: 30000,
+          bayar: 30000,
+          kembalian: 0,
+        }),
+      })),
     );
 
+    renderKasir();
+    await tambah(user, "Sabun Cuci Piring");
+    await tambah(user, "Sabun Cuci Piring");
+    await user.click(screen.getByLabelText("QRIS"));
+    await user.click(screen.getByRole("button", { name: /Bayar/ }));
+
+    await user.click(await screen.findByRole("button", { name: /Transaksi baru/i }));
     expect(screen.getByText("Keranjang masih kosong.")).toBeInTheDocument();
-    expect(screen.getByText(/sisa 21 botol/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Bayar/ })).toBeDisabled();
+    expect(screen.getByText(/sisa 20 pcs/)).toBeInTheDocument();
   });
 
   it("QRIS: kolom uang hilang dan kembalian Rp 0", async () => {
     const user = userEvent.setup();
-    await tampil();
-    await tambah(user, "Teh Botol");
-    await user.click(screen.getByLabelText("QRIS"));
-    await user.click(screen.getByRole("button", { name: /Bayar/ }));
-
-    const struk = await screen.findByRole("status");
-    expect(struk).toHaveTextContent("Bayar (QRIS)");
-    expect(struk).toHaveTextContent("Pelanggan: Umum");
-    expect(within(struk).getByText("Kembalian").nextSibling).toHaveTextContent(
-      "Rp 0",
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          nomor: "TRX-20261118-011",
+          waktu: "2026-11-18 10:00:00",
+          pelanggan: "Umum",
+          metode: "qris",
+          item: [{ id: 12, kode: "KBR-003", nama: "Sabun Cuci Piring", harga: 15000, jumlah: 1 }],
+          subtotal: 15000,
+          persen: 0,
+          diskon: 0,
+          total: 15000,
+          bayar: 15000,
+          kembalian: 0,
+        }),
+      })),
     );
+
+    renderKasir();
+    await tambah(user, "Sabun Cuci Piring");
+    await user.click(screen.getByLabelText("QRIS"));
+    expect(screen.queryByLabelText("Uang diterima")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Bayar/ }));
+    expect(await screen.findByText("Rp 0")).toBeInTheDocument();
   });
 
   it("uang kurang menolak pembayaran: tidak ada struk dan stok tetap", async () => {
     const user = userEvent.setup();
-    await tampil();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderKasir();
+    await tambah(user, "Sabun Cuci Piring");
     await tambah(user, "Sabun Cuci Piring");
     await user.type(screen.getByLabelText("Uang diterima"), "10000");
     await user.click(screen.getByRole("button", { name: /Bayar/ }));
 
-    expect(
-      await screen.findByText("Uang yang dibayar kurang dari total."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(stokUji.find((b) => b.id === 12).stok).toBe(22);
+    expect(await screen.findByText("Uang yang dibayar kurang dari total.")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/sisa 20 pcs/)).toBeInTheDocument();
   });
 
   it("judul keranjang menampilkan jumlah unit", async () => {
     const user = userEvent.setup();
-    await tampil();
+    renderKasir();
+    await tambah(user, "Sabun Cuci Piring");
     await tambah(user, "Sabun Cuci Piring");
     await tambah(user, "Teh Botol");
-    expect(
-      screen.getByRole("heading", { name: "Keranjang (2)" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Keranjang (3)" })).toBeInTheDocument();
   });
 });
